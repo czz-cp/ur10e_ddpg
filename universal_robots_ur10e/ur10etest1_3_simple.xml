@@ -1,0 +1,102 @@
+<mujoco model="ur10e_simple">
+  <compiler angle="radian" autolimits="true"/>
+
+  <default>
+    <joint axis="0 1 0" range="-6.28319 6.28319"/>
+    <position ctrlrange="-6.2831 6.2831"/>
+
+    <default class="visual">
+      <geom type="capsule" contype="0" conaffinity="0" group="2" rgba="0.5 0.5 0.8 1"/>
+    </default>
+    <default class="collision">
+      <geom type="capsule" group="3" rgba="0.8 0.2 0.2 1"/>
+      <default class="eef_collision">
+        <geom type="cylinder"/>
+      </default>
+    </default>
+    <site size="0.001" rgba="0.5 0.5 0.5 0.3" group="4"/>
+
+    <default class="size3">
+      <joint armature="0.2" damping="250"/>
+      <position kp="4000" forcerange="-330 330"/>
+      <default class="size3_limited">
+        <joint range="-3.1415 3.1415"/>
+        <position ctrlrange="-3.1415 3.1415"/>
+      </default>
+    </default>
+    <default class="size1">
+      <joint armature="0.15" damping="20"/>
+      <position kp="3500" forcerange="-56 56"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light name="spotlight" mode="targetbodycom" target="wrist_2_link" pos="0 -1 2"/>
+    <body name="base" quat="1 0 0 1">
+      <inertial mass="4.0" pos="0 0 0" diaginertia="0.00443333156 0.00443333156 0.0072"/>
+      <geom type="cylinder" size="0.1 0.08" pos="0 0 0.04" class="visual"/>
+      <geom type="cylinder" size="0.12 0.05" pos="0 0 0.04" class="collision"/>
+      <body name="shoulder_link" pos="0 0 0.180">
+        <inertial mass="7.1" pos="0 0 0" diaginertia="0.013 0.013 0.010"/>
+        <joint name="shoulder_pan_joint" class="size3" axis="0 0 1"/>
+        <geom type="cylinder" size="0.08 0.09" pos="0 0 0.045" class="visual"/>
+        <geom type="cylinder" size="0.09 0.08" pos="0 0 0.045" class="collision"/>
+        <body name="upper_arm_link" pos="0 0.174 0" quat="1 0 1 0">
+          <inertial mass="12.7" pos="0 0 0.285" diaginertia="0.217 0.217 0.025"/>
+          <joint name="shoulder_lift_joint" class="size3"/>
+          <geom type="capsule" size="0.06 0.25" pos="0 0 0.25" quat="1 0 0 1" class="visual"/>
+          <geom type="capsule" size="0.07 0.24" pos="0 0 0.25" quat="1 0 0 1" class="collision"/>
+          <body name="forearm_link" pos="0 -0.120 0.612">
+            <inertial mass="3.95" pos="0 0 0.281" diaginertia="0.056 0.056 0.007"/>
+            <joint name="elbow_joint" class="size3_limited"/>
+            <geom type="capsule" size="0.05 0.24" pos="0 0 0.25" quat="1 0 0 1" class="visual"/>
+            <geom type="capsule" size="0.06 0.23" pos="0 0 0.25" quat="1 0 0 1" class="collision"/>
+            <body name="wrist_1_link" pos="0 0 0.571" quat="1 0 1 0">
+              <inertial mass="1.96" pos="0 0.158 0" diaginertia="0.004 0.004 0.003"/>
+              <joint name="wrist_1_joint" class="size1"/>
+              <geom type="capsule" size="0.04 0.08" pos="0 0 0.04" quat="0 1 0 1" class="visual"/>
+              <geom type="capsule" size="0.045 0.075" pos="0 0 0.04" quat="0 1 0 1" class="collision"/>
+              <body name="wrist_2_link" pos="0 0.158 0">
+                <inertial mass="1.96" pos="0 0 0.124" diaginertia="0.004 0.004 0.003"/>
+                <joint name="wrist_2_joint" axis="0 0 1" class="size1"/>
+                <geom type="cylinder" size="0.04 0.06" pos="0 0 0.03" class="visual"/>
+                <geom type="cylinder" size="0.045 0.055" pos="0 0 0.03" class="collision"/>
+                <body name="wrist_3_link" pos="0 0 0.124">
+                  <inertial mass="0.202" pos="0 0.0917 0" quat="1 0 0 1" diaginertia="0.00015 0.00011 0.00011"/>
+                  <joint name="wrist_3_joint" class="size1"/>
+                  <geom type="cylinder" size="0.03 0.09" quat="1 0 0 1" class="visual"/>
+                  <geom type="cylinder" size="0.035 0.085" quat="1 0 0 1" class="eef_collision"/>
+                  <site name="attachment_site" pos="0 0.12 0" quat="-1 1 0 0"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="target" pos="0.8 0.8 0.8" euler="0 0 0">
+      <geom name="target" type="sphere" size=".03" rgba=".9 0 0 1" class="visual"/>
+      <site name="tip4" size="0.1" pos="0 0 0" class="visual"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <!-- UR10e motors have higher torque limits than UR5e -->
+    <motor name="shoulder_pan"  joint="shoulder_pan_joint"  gear="1" ctrllimited="true" ctrlrange="-330 330" forcelimited="true" forcerange="-330 330"/>
+    <motor name="shoulder_lift" joint="shoulder_lift_joint" gear="1" ctrllimited="true" ctrlrange="-330 330" forcelimited="true" forcerange="-330 330"/>
+    <motor name="elbow"         joint="elbow_joint"         gear="1" ctrllimited="true" ctrlrange="-330 330" forcelimited="true" forcerange="-330 330"/>
+    <motor name="wrist_1"  joint="wrist_1_joint"  gear="1" ctrllimited="true" ctrlrange="-56 56" forcelimited="true" forcerange="-56 56"/>
+    <motor name="wrist_2"  joint="wrist_2_joint"  gear="1" ctrllimited="true" ctrlrange="-56 56" forcelimited="true" forcerange="-56 56"/>
+    <motor name="wrist_3"  joint="wrist_3_joint"  gear="1" ctrllimited="true" ctrlrange="-56 56" forcelimited="true" forcerange="-56 56"/>
+  </actuator>
+
+  <sensor>
+    <framepos objtype="site" objname="attachment_site"/>
+    <framepos objtype="site" objname="tip4"/>
+  </sensor>
+
+  <keyframe>
+    <key name="home" qpos="-1.5708 -1.5708 1.5708 -1.5708 -1.5708 0"
+        ctrl="-1.5708 -1.5708 1.5708 -1.5708 -1.5708 0"/>
+  </keyframe>
+</mujoco>
