@@ -45,8 +45,9 @@ class envCube:
         self.episode_step = 0
 
         # 初始化每回合开始的目标位置，此处为固定位置，匹配XML中的UR10e目标设置
-        self.target_info['target_loc'][0] = 0.8
-        self.target_info['target_loc'][1] = 0.6
+        # 🔧 修复：使用与MuJoCo scene.xml一致的目标位置
+        self.target_info['target_loc'][0] = -0.7  # 与ur10etest1_3.xml中target body的pos一致
+        self.target_info['target_loc'][1] = 0.7
         self.target_info['target_loc'][2] = 0.7
         # 初始化每回合开始的目标位置，此处为随机位置
         # self.target_info['d'] = 0.8 * np.random.rand(3)

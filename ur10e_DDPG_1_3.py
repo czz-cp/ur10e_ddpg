@@ -26,6 +26,9 @@ def mkdir(folderpath, foldername):
 os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 #保证画图的负号显示
 plt.rcParams['axes.unicode_minus']=False
+
+# 渲染控制开关 - 设置为False可关闭渲染以提高训练速度
+enable_rendering = False
 # 创建文件夹保存csv表格文件，以便后续分析数据使用，保存表格数据的文件夹应该与项目文件夹在同级路径之下
 folderpath = "./ur10e_DDPG_trajectory_planning_20000csv/"   # 保存表格文件的路径
 foldername1 = 'end_motion_path_csv'   # 末端轨迹数据
@@ -168,37 +171,42 @@ data = mj.MjData(model)                # MuJoCo data
 cam = mj.MjvCamera()                        # Abstract camera
 opt = mj.MjvOption()                        # visualization options
 
-# Init GLFW, create window, make OpenGL context current, request v-sync
-glfw.init()
-window = glfw.create_window(1200, 900, "Demo", None, None)
-glfw.make_context_current(window)
-glfw.swap_interval(1)
+# Initialize window and rendering (only if rendering is enabled)
+window = None
+if enable_rendering:
+    # Init GLFW, create window, make OpenGL context current, request v-sync
+    glfw.init()
+    window = glfw.create_window(1200, 900, "Demo", None, None)
+    glfw.make_context_current(window)
+    glfw.swap_interval(1)
 
-# initialize visualization data structures
-mj.mjv_defaultCamera(cam)
-mj.mjv_defaultOption(opt)
-scene = mj.MjvScene(model, maxgeom=10000)
-context = mj.MjrContext(model, mj.mjtFontScale.mjFONTSCALE_150.value)
+    # initialize visualization data structures
+    mj.mjv_defaultCamera(cam)
+    mj.mjv_defaultOption(opt)
+    scene = mj.MjvScene(model, maxgeom=10000)
+    context = mj.MjrContext(model, mj.mjtFontScale.mjFONTSCALE_150.value)
 
-# 接触力显示化
-opt.flags[mj.mjtVisFlag.mjVIS_CONTACTPOINT] = False     #接触点显示选项
-opt.flags[mj.mjtVisFlag.mjVIS_CONTACTFORCE] = False    #接触力显示选项
-opt.flags[mj.mjtVisFlag.mjVIS_TRANSPARENT] = False    #是否透明选项
-model.vis.scale.contactwidth = 0.1              # 接触面显示宽度
-model.vis.scale.contactheight = 0.01             # 接触面显示高度
-model.vis.scale.forcewidth = 0.05               # 力显示宽度
-model.vis.map.force = 0.5                       # 力显示长度
-# opt.frame = mj.mjtFrame.mjFRAME_GEOM            # 显示geom的frame
+# 接触力显示化 (only if rendering is enabled)
+if enable_rendering:
+    opt.flags[mj.mjtVisFlag.mjVIS_CONTACTPOINT] = False     #接触点显示选项
+    opt.flags[mj.mjtVisFlag.mjVIS_CONTACTFORCE] = False    #接触力显示选项
+    opt.flags[mj.mjtVisFlag.mjVIS_TRANSPARENT] = False    #是否透明选项
+    model.vis.scale.contactwidth = 0.1              # 接触面显示宽度
+    model.vis.scale.contactheight = 0.01             # 接触面显示高度
+    model.vis.scale.forcewidth = 0.05               # 力显示宽度
+    model.vis.map.force = 0.5                       # 力显示长度
+    # opt.frame = mj.mjtFrame.mjFRAME_GEOM            # 显示geom的frame
 
-# install GLFW mouse and keyboard callbacks
-glfw.set_key_callback(window, keyboard)
-glfw.set_cursor_pos_callback(window, mouse_move)
-glfw.set_mouse_button_callback(window, mouse_button)
-glfw.set_scroll_callback(window, scroll)
+    # install GLFW mouse and keyboard callbacks
+    glfw.set_key_callback(window, keyboard)
+    glfw.set_cursor_pos_callback(window, mouse_move)
+    glfw.set_mouse_button_callback(window, mouse_button)
+    glfw.set_scroll_callback(window, scroll)
 
-# Example on how to set camera configuration/相机初始位置设定
-cam.azimuth = 118.00000000000006 ; cam.elevation = -52.800000000000004 ; cam.distance =  2.840250715599666
-cam.lookat =np.array([ -0.02409581650619193 , 0.010921802046488856 , 0.24125779903848252 ])
+# Example on how to set camera configuration/相机初始位置设定 (only if rendering is enabled)
+if enable_rendering:
+    cam.azimuth = 118.00000000000006 ; cam.elevation = -52.800000000000004 ; cam.distance =  2.840250715599666
+    cam.lookat =np.array([ -0.02409581650619193 , 0.010921802046488856 , 0.24125779903848252 ])
 
 #initialize the controller
 init_controller(model,data)
@@ -229,7 +237,17 @@ endpointlist = []
 plt_3d_ok = False
 # 强化学习环境初始化
 max_episode = 20000
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+# GPU设备设置 - 在服务器上指定GPU编号
+GPU_ID = 0  # 修改这里来选择GPU设备号 (0, 1, 2, 3, ...)
+if torch.cuda.is_available():
+    device = f'cuda:{GPU_ID}'
+    torch.cuda.set_device(GPU_ID)
+    print(f"Using GPU {GPU_ID}: {torch.cuda.get_device_name(GPU_ID)}")
+    print(f"GPU Memory: {torch.cuda.get_device_properties(GPU_ID).total_memory / 1e9:.1f} GB")
+else:
+    device = 'cpu'
+    print("CUDA not available, using CPU")
 # print(torch.cuda.is_available())
 
 env = envCube()
@@ -259,7 +277,7 @@ episode_list = []
 plot_timestep = 2000
 delta_time = 0.034
 
-while not glfw.window_should_close(window) and i<(max_episode):
+while (not enable_rendering or not glfw.window_should_close(window)) and i<(max_episode):
 
     # plt list init
     timelist = []
@@ -353,26 +371,27 @@ while not glfw.window_should_close(window) and i<(max_episode):
         #         if k == j:
         #             qpos_dict[key_name].append(data.qpos[j])
         # print('qpos0dict:{}'.format(qpos_dict['qpos0list']))
-        # get framebuffer viewport
-        viewport_width, viewport_height = glfw.get_framebuffer_size(
-            window)
-        viewport = mj.MjrRect(0, 0, viewport_width, viewport_height)
+        # Rendering (only if rendering is enabled)
+        if enable_rendering:
+            # get framebuffer viewport
+            viewport_width, viewport_height = glfw.get_framebuffer_size(window)
+            viewport = mj.MjrRect(0, 0, viewport_width, viewport_height)
 
-        #print camera configuration (help to initialize the view)
-        if (print_camera_config==1):
-            print('cam.azimuth =',cam.azimuth,';','cam.elevation =',cam.elevation,';','cam.distance = ',cam.distance)
-            print('cam.lookat =np.array([',cam.lookat[0],',',cam.lookat[1],',',cam.lookat[2],'])')
+            #print camera configuration (help to initialize the view)
+            if (print_camera_config==1):
+                print('cam.azimuth =',cam.azimuth,';','cam.elevation =',cam.elevation,';','cam.distance = ',cam.distance)
+                print('cam.lookat =np.array([',cam.lookat[0],',',cam.lookat[1],',',cam.lookat[2],'])')
 
-        # Update scene and render
-        mj.mjv_updateScene(model, data, opt, None, cam,
-                           mj.mjtCatBit.mjCAT_ALL.value, scene)
-        mj.mjr_render(viewport, scene, context)
+            # Update scene and render
+            mj.mjv_updateScene(model, data, opt, None, cam,
+                               mj.mjtCatBit.mjCAT_ALL.value, scene)
+            mj.mjr_render(viewport, scene, context)
 
-        # swap OpenGL buffers (blocking call due to v-sync)
-        glfw.swap_buffers(window)
+            # swap OpenGL buffers (blocking call due to v-sync)
+            glfw.swap_buffers(window)
 
-        # process pending GUI events, call GLFW callbacks
-        glfw.poll_events()
+            # process pending GUI events, call GLFW callbacks
+            glfw.poll_events()
 
     total_step += step + 1
     print("Total T:{} Episode:\t{} Total Reward:\t{:0.2f}".format(total_step, i, total_reward))
@@ -471,4 +490,5 @@ while not glfw.window_should_close(window) and i<(max_episode):
     if i % 100 == 0:
         agent.save(total_reward, i)
 
-glfw.terminate()
+if enable_rendering:
+    glfw.terminate()
