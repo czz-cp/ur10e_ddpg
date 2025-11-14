@@ -28,7 +28,7 @@ os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 plt.rcParams['axes.unicode_minus']=False
 
 # 渲染控制开关 - 设置为False可关闭渲染以提高训练速度
-enable_rendering = False
+enable_rendering = True
 # 创建文件夹保存csv表格文件，以便后续分析数据使用，保存表格数据的文件夹应该与项目文件夹在同级路径之下
 folderpath = "./ur10e_DDPG_trajectory_planning_20000csv/"   # 保存表格文件的路径
 foldername1 = 'end_motion_path_csv'   # 末端轨迹数据
@@ -72,12 +72,12 @@ def init_controller(model,data):
 def controller(model, data):
     #put the controller here. This function is called inside the simulation.
     # pass
-    data.ctrl[0] = -3500 * (data.qpos[0] - state[0]) - 100 * (data.qvel[0] - 0)
-    data.ctrl[1] = -3500 * (data.qpos[1] - state[1]) - 100 * (data.qvel[1] - 0)
-    data.ctrl[2] = -3500 * (data.qpos[2] - state[2]) - 100 * (data.qvel[2] - 0)
-    data.ctrl[3] = -3000 * (data.qpos[3] - state[3]) - 100 * (data.qvel[3] - 0)
-    data.ctrl[4] = -3000 * (data.qpos[4] - state[4]) - 100 * (data.qvel[4] - 0)
-    data.ctrl[5] = -3000 * (data.qpos[5] - state[5]) - 100 * (data.qvel[5] - 0)
+    data.ctrl[0] = -6500 * (data.qpos[0] - state[0]) - 200 * (data.qvel[0] - 0)
+    data.ctrl[1] = -6500 * (data.qpos[1] - state[1]) - 200 * (data.qvel[1] - 0)
+    data.ctrl[2] = -6500 * (data.qpos[2] - state[2]) - 200 * (data.qvel[2] - 0)
+    data.ctrl[3] = -5000 * (data.qpos[3] - state[3]) - 200 * (data.qvel[3] - 0)
+    data.ctrl[4] = -5000 * (data.qpos[4] - state[4]) - 200 * (data.qvel[4] - 0)
+    data.ctrl[5] = -5000 * (data.qpos[5] - state[5]) - 200 * (data.qvel[5] - 0)
 
 def set_torque_servo(actuator_no, flag):
     """
@@ -303,8 +303,15 @@ while (not enable_rendering or not glfw.window_should_close(window)) and i<(max_
     state = env.reset() # (9,),state[0]-state[5]为六个角度的旋转值，state[6],state[7],state[8]为目标点的三个坐标
     for j in range(6):
         data.qpos[j] = state[j]
+
+    # 🔧 同步更新MuJoCo中的目标位置
+    target_pos = [state[6], state[7], state[8]]  # 获取随机生成���目标位置
+    data.site_xpos[1] = target_pos  # 更新MuJoCo中第2个site（目标）的位置
+
     mj.mj_forward(model, data)
     mj.mj_step(model, data)
+
+    print(f"Episode {i+1}: 随机目标位置 = ({target_pos[0]:.3f}, {target_pos[1]:.3f}, {target_pos[2]:.3f})")
     total_reward = 0
     step = 0
     done = False

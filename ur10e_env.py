@@ -44,14 +44,15 @@ class envCube:
     def reset(self):
         self.episode_step = 0
 
-        # 初始化每回合开始的目标位置，此处为固定位置，匹配XML中的UR10e目标设置
-        # 🔧 修复：使用与MuJoCo scene.xml一致的目标位置
-        self.target_info['target_loc'][0] = -0.7  # 与ur10etest1_3.xml中target body的pos一致
-        self.target_info['target_loc'][1] = 0.7
-        self.target_info['target_loc'][2] = 0.7
-        # 初始化每回合开始的目标位置，此处为随机位置
-        # self.target_info['d'] = 0.8 * np.random.rand(3)
-        # self.target_info['d'] = np.random.choice([-1,1]) * self.target_info['d']
+        # 初始化每回合开始的目标位置，随机生成在机械臂工作范围内
+        # 机械臂基座半径范围1米，z范围0-1.0米
+        radius = np.random.uniform(0.3, 1.0)  # 半径范围：0.3-1.0米（避免太近或太远）
+        angle = np.random.uniform(0, 2 * np.pi)  # 随机角度
+        height = np.random.uniform(0.1, 1.0)   # z范围：0.1-1.0米（避免地面和过高）
+
+        self.target_info['target_loc'][0] = radius * np.cos(angle)  # x坐标
+        self.target_info['target_loc'][1] = radius * np.sin(angle)  # y坐标
+        self.target_info['target_loc'][2] = height                 # z坐标
 
         # 初始化每回合开始各个关节的位置，固定位置
         self.arm_info['theta'][0] = 0

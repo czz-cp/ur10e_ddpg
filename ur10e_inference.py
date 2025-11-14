@@ -10,7 +10,7 @@ from ur10e_env import envCube
 import torch
 from DDPG import DDPG
 import os
-import time
+import time as time_module
 
 # 基本设置
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
@@ -45,6 +45,7 @@ lasty = 0
 # DDPG代理全局变量
 ddpg_agent = None
 env_instance = None
+target_init_global = None  # 保存全局原始目标位置
 
 def init_controller(model, data):
     """初始化控制器"""
@@ -53,43 +54,34 @@ def init_controller(model, data):
 
 def ddpg_controller(model, data):
     """基于DDPG的控制器"""
-    global ddpg_agent, env_instance
-    
-    if ddpg_agent is None or env_instance is None:
-        return
-    
+    # 🔧 修复：现在状态向量在主循环中处理，这个控制器只需要执行PD控制
+    # 动作已经在主循环中设置到关节位置，这里只需要保持PD控制
+
     try:
         # 获取当前关节状态
         current_qpos = data.qpos[:6].copy()
         current_qvel = data.qvel[:6].copy()
-        
-        # 获取末端执行器和目标位置
-        end_point = data.site_xpos[0].copy()  # 末端执行器位置
-        goal = data.site_xpos[1].copy()       # 目标位置
-        
-        # 计算位置误差
-        dist = goal - end_point
-        
-        # 构建状态向量（与训练时格式一致）
-        state_vector = np.concatenate([
-            current_qpos,      # 6个关节位置
-            goal,              # 3维目标位置 (x, y, z)
-            dist,              # 3维位置误差 (x, y, z)
-            [0.0]              # 是否触碰到目标的标志 (0=未触碰, 1=已触碰)
-        ])
-        
-        # 使���DDPG选择动作（推理模式，不添加噪声）
-        action = ddpg_agent.select_action(state_vector)
 
-        # 直接更新关节角度（位置控制）
+        # 🔧 调试：每100步打印一次
+        step_count = getattr(ddpg_controller, 'step_count', 0)
+        if step_count % 100 == 0:
+            print(f"DDPG控制器运行中... 关节位置: [{current_qpos[0]:.3f}, {current_qpos[1]:.3f}, {current_qpos[2]:.3f}]")
+        ddpg_controller.step_count = step_count + 1
+
+        # 使用手动PD控制保持当前位置（与训练代码一致）
         for i in range(6):
-            # 确保动作在合理范围内
-            action[i] = np.clip(action[i],
-                              env_instance.action_bound0[0],
-                              env_instance.action_bound0[1])
-            # 直接更新关节位置，而不是控制信号
-            data.qpos[i] += action[i]
-            
+            # 目标位置就是当前MuJoCo中的位置（已经在主循环中更新）
+            target_qpos = current_qpos[i]
+
+            # 手动PD控制器计算力矩（使用训练代码的参数）
+            # P增益: 6500 (前3个关节) 或 5000 (后3个关节)
+            # D增益: 200
+            kp = 6500 if i < 3 else 5000
+            kd = 200
+
+            # PD公式: 力矩 = -Kp * (当前位置 - 目标位置) - Kd * (当前速度)
+            data.ctrl[i] = -kp * (data.qpos[i] - target_qpos) - kd * (data.qvel[i] - 0)
+
     except Exception as e:
         print(f"控制器错误: {e}")
         # 出错时停止所有关节
@@ -208,84 +200,134 @@ class DDPGInference:
         except Exception as e:
             print(f"模型加载失败: {e}")
     
-    def run_inference(self, num_episodes=5, max_steps=1000):
+    def run_inference(self, model_ref, data_ref, num_episodes=5, max_steps=1000):
         """运行推理"""
         print(f"开始推理，共运行 {num_episodes} 个回合，每回合最多 {max_steps} 步")
-        
-        # 设置全局代理
-        global ddpg_agent, env_instance
+
+        # 设置全局代理和MuJoCo对象
+        global ddpg_agent, env_instance, model, data
         ddpg_agent = self.agent
         env_instance = self.env
-        
+        model = model_ref
+        data = data_ref
+
+        # 🔧 初始化时间变量（与训练代码一致）
+        dt = 0.001  # 仿真时间步长，与训练代码一致
+        sim_time = 0.0  # 仿真时间，避免与time模块命名冲突
+
         for episode in range(num_episodes):
             print(f"\n=== 第 {episode + 1} 回合 ===")
-            
+
             # 重置环境
             state = self.env.reset()
+
+            # 🔧 调试：打印环境生成的目标位置
+            print(f"环境生成的目标位置: ({state[6]:.3f}, {state[7]:.3f}, {state[8]:.3f})")
+
             for j in range(6):
                 data.qpos[j] = state[j]
-            
+
+            # 🔧 同步更新MuJoCo中的目标位置
+            target_pos = [state[6], state[7], state[8]]  # 获取随机生成的目标位置
+            data.site_xpos[1] = target_pos  # 更新MuJoCo中第2个site（目标）的位置
+
+            # 🔧 保存原始目标位置（与训练代码一致）
+            target_init = target_pos.copy()
+
+            # 🔧 设置全局目标位置供控制器使用
+            global target_init_global
+            target_init_global = target_init.copy()
+
+            # 🔧 调试：打印设置后的MuJoCo目标位置
+            print(f"设置到MuJoCo的目标位置: ({data.site_xpos[1][0]:.3f}, {data.site_xpos[1][1]:.3f}, {data.site_xpos[1][2]:.3f})")
+
             mj.mj_forward(model, data)
             mj.mj_step(model, data)
-            
+
+            # 🔧 每个episode重置时间
+            sim_time = 0.0
             total_reward = 0
             step = 0
             done = False
-            
+
             # 获取初始状态信息
             end_point = data.site_xpos[0].copy()
             goal = data.site_xpos[1].copy()
-            
+
+            print(f"随机目标位置: ({target_init[0]:.3f}, {target_init[1]:.3f}, {target_init[2]:.3f})")
             print(f"初始末端位置: ({end_point[0]:.3f}, {end_point[1]:.3f}, {end_point[2]:.3f})")
-            print(f"目标位置: ({goal[0]:.3f}, {goal[1]:.3f}, {goal[2]:.3f})")
             
-            start_time = time.time()
+            start_time = time_module.time()
             
+            # 🔧 关键修复：初始化状态向量（与训练代码一致）
+            end_point_dict = {'x': end_point[0], 'y': end_point[1], 'z': end_point[2]}
+            goal_dict = {'x': target_init[0], 'y': target_init[1], 'z': target_init[2]}
+            dist4 = np.array([goal_dict['x'] - end_point_dict['x'], goal_dict['y'] - end_point_dict['y'], goal_dict['z'] - end_point_dict['z']])
+            state_vector = np.concatenate((state[:6], target_init, dist4, [0.]))  # 13维状态向量
+
             while not done and step < max_steps:
-                # 执行一步仿真（控制器会自动被调用）
-                mj.mj_step(model, data)
-                
-                # 获取当前状态用于奖励计算
-                current_qpos = data.qpos[:6].copy()
-                end_point = data.site_xpos[0].copy()
-                goal = data.site_xpos[1].copy()
-                
-                # 计算奖励（根据你的环境定义）
-                dist = np.linalg.norm(goal - end_point)
-                reward = -dist  # 简单距离奖励
-                
+                # 🔧 关键修复：使用与训练完全相同的流程
+                # 1. 使用当前状态向量选择动作（与训练一致）
+                action = ddpg_agent.select_action(state_vector)
+
+                # 2. 🔧 关键：调用env.step()更新状态（与训练一致）
+                # 从MuJoCo获取当前末端位置用于环境计算
+                current_end_point = data.site_xpos[0].copy()
+                current_goal_pos = target_init_global.copy()
+                end_point_for_env = {'x': current_end_point[0], 'y': current_end_point[1], 'z': current_end_point[2]}
+                goal_for_env = {'x': current_goal_pos[0], 'y': current_goal_pos[1], 'z': current_goal_pos[2]}
+
+                next_state, reward, done = self.env.step(action, current_goal_pos, goal_for_env, end_point_for_env)
+
+                # 3. 更新状态向量用于下一步
+                state_vector = next_state
+
+                # 4. 同步更新MuJoCo中的关节位置（使用环境更新后的关节角度）
+                for j in range(6):
+                    data.qpos[j] = self.env.arm_info['theta'][j]
+
+                # 5. 🔧 关键修复：使用与训练相同的时间步长控制
+                time_prev = sim_time
+                while (sim_time - time_prev < 1.0 / 60.0):  # 16.67个仿真步
+                    mj.mj_forward(model, data)
+                    sim_time += dt
+                    mj.mj_step(model, data)
+
+                # 6. 计算奖励（使用训练时的奖励函数结果）
                 total_reward += reward
-                
-                # 检查是否完成（根据你的环境条件）
-                if dist < 0.05:  # 如果距离小于5cm则认为完成
-                    done = True
+
+                # 7. 获取当前状态用于进度监控
+                end_point = data.site_xpos[0].copy()
+                dist = np.linalg.norm(np.array(target_init) - end_point)
+
+                # 检查是否完成（环境已经计算过了，这里同步检查）
+                if done:
                     print(f"到达目标！距离: {dist:.3f}")
-                
+
                 step += 1
-                
+
                 # 每100步打印进度
                 if step % 100 == 0:
                     print(f"步骤 {step}, 当前距离: {dist:.3f}, 累计奖励: {total_reward:.2f}")
             
-            episode_time = time.time() - start_time
+            episode_time = time_module.time() - start_time
             
             # 最终状态
             final_end_point = data.site_xpos[0].copy()
-            final_goal = data.site_xpos[1].copy()
-            final_dist = np.linalg.norm(final_goal - final_end_point)
-            
+            final_dist = np.linalg.norm(np.array(target_init) - final_end_point)
+
             print(f"回合 {episode + 1} 完成:")
             print(f"  步数: {step}")
             print(f"  总奖励: {total_reward:.2f}")
             print(f"  最终距离: {final_dist:.3f}")
             print(f"  耗时: {episode_time:.2f} 秒")
             print(f"  末端最终位置: ({final_end_point[0]:.3f}, {final_end_point[1]:.3f}, {final_end_point[2]:.3f})")
-            print(f"  目标位置: ({final_goal[0]:.3f}, {final_goal[1]:.3f}, {final_goal[2]:.3f})")
+            print(f"  目标位置: ({target_init[0]:.3f}, {target_init[1]:.3f}, {target_init[2]:.3f})")
             
             # 重置仿真以准备下一回合
             if episode < num_episodes - 1:
                 print("准备下一回合...")
-                time.sleep(1)  # 短暂暂停
+                time_module.sleep(1)  # 短暂暂停
 
 def main():
     """主函数"""
@@ -323,7 +365,7 @@ def main():
     cam.lookat = np.array([-0.02409581650619193, 0.010921802046488856, 0.24125779903848252])
 
     # 创建推理对象（要先创建这个，因为控制器需要用到）
-    model_path = '../expur10e.'  # 模型保存路径
+    model_path = './expur10e1/expur10e./'  # 模型保存路径
     inference = DDPGInference(model_path)
 
     # 设置全局变量（控制器需要用到）
@@ -348,7 +390,7 @@ def main():
         print("按 Ctrl+C 中断推理")
         
         # 运行推理
-        inference.run_inference(num_episodes=3, max_steps=1000)
+        inference.run_inference(model, data, num_episodes=3, max_steps=1000)
         
     except KeyboardInterrupt:
         print("\n推理被用户中断")

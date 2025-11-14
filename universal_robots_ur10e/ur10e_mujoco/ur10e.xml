@@ -132,7 +132,7 @@
         </body>
       </body>
     </body>
-    <body name="target" pos="0.5 0.5 1.0" euler="0 0 0">
+    <body name="target" pos="0 0 0" euler="0 0 0">
       <geom name="target" type="sphere" size=".02" rgba=".9 0 0 1" class="visual"/>
       <site name="tip4" size="0.1" pos="0 0 0" class="visual"/>
     </body>
